@@ -1,0 +1,200 @@
+#DEFINE BLD_BITS 32
+#DEFINE ARCHITECTURE "fox32"
+#INCLUDE "sys/rtl.hjk"
+#INCLUDE "sys/os.hjk"
+#INCLUDE "sys/qoi.hjk"
+#INCLUDE "math.hjk"
+
+EXTERN ASSET_FOX_QOI: UBYTE
+EXTERN ASSET_FOXEYE_QOI: UBYTE
+
+text_stream : ^File = NULLPTR
+fox_image : ^VOID = NULLPTR
+eye_image : ^VOID = NULLPTR
+window : Window
+about_window : Window
+about_button : ButtonWidget
+
+EXTERN menu_bar : Menu
+#ASM [
+menu_bar:
+    // Number of menus
+    .db 1
+    // "items" and "name" table pairs for each menu
+    .dp menu_app_items
+    .dp menu_app_name
+menu_app_name:
+    // length, ASCII string, null
+    .db 7 .ds "FoxEyes" .db 0
+menu_app_items:
+    // number of menu items
+    .db 2
+    // width of menu, generally 2 greater than the longest menu item
+    .db 15
+    // length, ASCII string, null for each menu item
+    .db 13 .ds "About FoxEyes" .db 0
+    .db 4 .ds "Quit" .db 0
+]
+
+EXTERN FN AppExit()
+FN Exit()
+    IF window.FrameBuffer THEN
+        DestroyWindow(&window)
+    END
+    IF fox_image THEN
+        FreeMemory(fox_image)
+    END
+    IF eye_image THEN
+        FreeMemory(eye_image)
+    END
+    AppExit()
+END
+
+FN BlitBackground(IN x: ULONG, IN y: ULONG, IN w: ULONG, IN h: ULONG)
+    i := y
+    WHILE i < y+h DO
+        addrSrc := CAST ((CAST x*4 TO UWORD) + ((CAST fox_image TO UWORD) + (i*window.Width*4))) TO ^VOID
+        addrDst := CAST ((CAST x*4 TO UWORD) + ((CAST window.FrameBuffer TO UWORD) + (i*window.Width*4))) TO ^VOID
+        CopyMemoryWords(addrSrc,addrDst,w)
+        i += 1
+    END
+END
+
+FN BlitEye(IN x: ULONG, IN y: ULONG, IN w: ULONG, IN h: ULONG)
+    i := y
+    WHILE i < y+h DO
+        addrSrc := CAST (((CAST eye_image TO UWORD) + ((i-y)*w*4))) TO ^ULONG
+        addrDst := CAST ((CAST x*4 TO UWORD) + ((CAST window.FrameBuffer TO UWORD) + (i*window.Width*4))) TO ^ULONG
+        j := 0
+        WHILE j < w DO
+            IF addrSrc[j] & 0xFF000000 != 0 THEN
+                addrDst[j] = addrSrc[j]
+            END
+            j += 1
+        END
+        i += 1
+    END
+END
+
+FN Main(IN stream_local : ^File)
+    text_stream = stream_local
+    // Setup About Button
+    about_button.Next = NULLPTR
+    about_button.Id = 0
+    about_button.Type = WIDGET_TYPE_BUTTON
+    about_button.Text = "Big Deal"
+    about_button.FgColor = 0xFFFFFFFF
+    about_button.BgColor = 0xFF222222
+    about_button.Width = 10*8
+    about_button.Height = 16
+    about_button.X = 228
+    about_button.Y = 74
+    // Create Window and initialize FoxEyes
+    NewWindow(&window, "FoxEyes", 128, 128-16, 32, 32, &menu_bar, NULLPTR)
+    window.Flags |= WINDOW_FLAG_NO_TITLE_BAR
+    IF QoiDecode(&ASSET_FOX_QOI,NULLPTR,OUT fox_image) == 0 THEN
+        RtlPrint("Failed to load fox image!\n")
+        Exit()
+    END
+    CopyMemoryWords(fox_image,window.FrameBuffer,128*128)
+    eye_image_size := QoiDecode(&ASSET_FOXEYE_QOI,NULLPTR,OUT eye_image)
+    IF eye_image_size == 0 THEN
+        RtlPrint("Failed to load eye image!\n")
+        Exit()
+    END
+    eye_image_width := eye_image_size & 0xffff
+    eye_image_height := eye_image_size >> 16
+    last_x1 := CAST 0 TO ULONG
+    last_y1 := CAST 0 TO ULONG
+    last_x2 := CAST 0 TO ULONG
+    last_y2 := CAST 0 TO ULONG
+    WHILE TRUE DO
+        mx: LONG
+        my: LONG
+        GetMousePosition(OUT mx,OUT my)
+        // width: 30
+        // height: 48
+        angle1 := CAST (CAST ((360 << 15)-Atan2(((CAST window.Y TO LONG + 60)-my) << 15,(mx-(CAST window.X TO LONG + 46)) << 15)) TO ULONG) TO LONG
+        angle2 := CAST (CAST ((360 << 15)-Atan2(((CAST window.Y TO LONG + 60)-my) << 15,(mx-(CAST window.X TO LONG + (64+17))) << 15)) TO ULONG) TO LONG
+        new_x1 := CAST (46-7+(((Cos(angle1))*8) >> 15)) TO ULONG
+        new_y1 := CAST (60-10+((Sin(angle1)*14) >> 15)) TO ULONG
+        new_x2 := CAST ((64+17)-7+(((Cos(angle2))*8) >> 15)) TO ULONG
+        new_y2 := CAST (60-10+((Sin(angle2)*14) >> 15)) TO ULONG
+        IF new_x1 != last_x1 OR new_y1 != last_y1 THEN
+            BlitBackground(last_x1,last_y1,eye_image_width,eye_image_height)
+            BlitEye(new_x1,new_y1,eye_image_width,eye_image_height)
+            last_x1 = new_x1
+            last_y1 = new_y1
+        END
+        IF new_x2 != last_x2 OR new_y2 != last_y2 THEN
+            BlitBackground(last_x2,last_y2,eye_image_width,eye_image_height)
+            BlitEye(new_x2,new_y2,eye_image_width,eye_image_height)
+            last_x2 = new_x2
+            last_y2 = new_y2
+        END
+        WHILE TRUE DO
+            ev : Event
+            GetNextWindowEvent(&window, &ev)
+            IF ev.Type == EVENT_TYPE_EMPTY THEN
+                BREAK
+            ELSEIF ev.Type == EVENT_TYPE_MOUSE_CLICK THEN
+                x := ev.Body.Pos.X
+                y := ev.Body.Pos.Y
+                StartDraggingWindow(&window)
+            ELSEIF ev.Type == EVENT_TYPE_MENU_BAR_CLICK THEN
+                MenuBarClickEvent(&menu_bar, ev.Body.Pos.X)
+            ELSEIF ev.Type == EVENT_TYPE_MENU_UPDATE THEN
+                MenuUpdateEvent(&menu_bar, ev.Body.MenuChoice.Menu, ev.Body.MenuChoice.Item)
+            ELSEIF ev.Type == EVENT_TYPE_MENU_CLICK THEN
+                IF ev.Body.MenuChoice.Item == 0 THEN
+                    CloseMenu(&menu_bar)
+                    NewWindow(&about_window,"About FoxEyes",320,96-16,320-(320/2),240-(96/2),&menu_bar,&about_button)
+                    SetWindowFlags(&about_window,WINDOW_FLAG_NO_TITLE_BAR)
+                    FillWindow(&about_window,0xffffffff)
+                    DrawWidgetsToWindow(&about_window)
+                    DrawStrToOverlay("FoxEyes is a fluffy fox32 version of", 4, 4, 0xff444444, 0xffffffff, about_window.Overlay)
+                    DrawStrToOverlay("the classic XEyes program.", 4, 4+16, 0xff444444, 0xffffffff, about_window.Overlay)
+                    DrawStrToOverlay("FoxEyes was created by:", 4, 4+16*2, 0xff444444, 0xffffffff, about_window.Overlay)
+                    DrawStrToOverlay("Maelstrom, and Talon Kettuso", 4, 4+16*3, 0xff444444, 0xffffffff, about_window.Overlay)
+                    WHILE TRUE DO
+                        eve : Event
+                        GetNextWindowEvent(&about_window, &eve)
+                        IF eve.Type == EVENT_TYPE_MOUSE_CLICK THEN
+                            HandleWidgetClick(&about_window, eve.Body.Pos.X, eve.Body.Pos.Y)
+                        ELSEIF eve.Type == EVENT_TYPE_BUTTON_CLICK THEN
+                            BREAK
+                        END
+                        YieldTask()
+                    END
+                    DestroyWindow(&about_window)
+                ELSEIF ev.Body.MenuChoice.Item == 1 THEN
+                    CloseMenu(&menu_bar)
+                    Exit()
+                END
+            ELSEIF ev.Type == EVENT_TYPE_MENU_ACK THEN
+                CloseMenu(&menu_bar)
+            END
+        END
+        YieldTask()
+    END
+END
+
+FN (RtlPrintCallbackF) RtljPrintCallback(
+    IN byte : UBYTE,
+    IN context : ^VOID,
+)
+    IF text_stream != 0 THEN
+        buffer : UBYTE[1]
+        buffer[0] = byte
+        Write(text_stream, &buffer[0], 1)
+    END
+END
+FN RtljLockStream(IN handle : ^VOID) : UWORD
+    // dummy function to keep the compiler happy
+END
+FN RtljUnlockStream(
+    IN handle : ^VOID,
+    IN lockcontext : UWORD,
+)
+    // dummy function to keep the compiler happy
+END

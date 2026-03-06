@@ -1,0 +1,5 @@
+EXTERN FN QoiDecode (
+    IN data: ^VOID,
+    IN buffer: ^VOID,
+    OUT bufferOut: ^VOID
+): ULONG

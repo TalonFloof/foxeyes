@@ -1,0 +1,12 @@
+#SECTION "data"
+#ASM [
+ASSET_FOX_QOI:
+.global ASSET_FOX_QOI
+.incbin "fox.qoi"
+ASSET_FOXEYE_QOI:
+.global ASSET_FOXEYE_QOI
+.incbin "foxeye.qoi"
+ASSET_ICON:
+.global ASSET_ICON
+.incbin "icon.dat"
+]

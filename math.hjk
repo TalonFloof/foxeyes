@@ -1,0 +1,3 @@
+EXTERN FN Sin(IN angle: LONG): LONG
+EXTERN FN Cos(IN angle: LONG): LONG
+EXTERN FN Atan2(IN y: LONG, IN x: LONG): LONG
